@@ -104,15 +104,16 @@ def extend_dates(root, strings, target, date1904):
     The daily sheets carry one row per date: a date formula in C (=C<previous>+1),
     store inputs, then totals and running totals. When nobody has filled that
     pattern down far enough, the report date has no row. This fills it down:
-    later rows that lack the template's formulas get them, and new rows are added
-    to about four months past target. Only formulas and styles are copied; no
-    input value is written. Returns False (changing nothing) unless the sheet ends
-    with such dated rows and every template formula is a plain A1 formula.
+    - dated rows that lack the template's formulas get them;
+    - rows directly below that already hold only formulas (totals filled down
+      without the date) get the date formulas and any other missing ones;
+    - when the sheet ends there, new rows are added to about four months past target.
+    Only formulas and styles are written, never an input value, and no existing
+    cell is changed. Returns False (changing nothing) unless target can be reached
+    this way and every template formula is a plain A1 formula.
     """
     data = root.find(S + 'sheetData')
     rows = data.findall(S + 'row')
-    if not rows:
-        return False
     epoch = date(1904, 1, 1) if date1904 else date(1899, 12, 30)
 
     def cells(row):
@@ -125,10 +126,25 @@ def extend_dates(root, strings, target, date1904):
             return None
         return epoch + timedelta(days=int(Decimal(value)))
 
-    last = rows[-1]
-    last_day = dated(last)
-    if last_day is None or not timedelta(0) < target - last_day <= timedelta(days=366):
+    index = next((i for i in range(len(rows) - 1, -1, -1) if dated(rows[i]) is not None), None)
+    if index is None:
         return False
+    last, last_day = rows[index], dated(rows[index])
+    if not timedelta(0) < target - last_day <= timedelta(days=366):
+        return False
+    # Rows directly below the dates that hold formulas only: the pattern without its date.
+    fill, number = [], int(last.get('r'))
+    for row in rows[index + 1:]:
+        present = cells(row)
+        if (int(row.get('r')) != number + 1 or not present or 'C' in present or 'D' in present
+                or any(c.find(S + 'f') is None and cell_value(c, strings) != '' for c in present.values())
+                or not any(c.find(S + 'f') is not None for c in present.values())):
+            break
+        fill.append(row)
+        number += 1
+    reaches = last_day + timedelta(days=len(fill)) >= target
+    if not reaches and len(fill) != len(rows) - index - 1:
+        return False  # Something else sits below; new rows cannot be placed safely.
     masters = {}
     for cell in data.iter(S + 'c'):
         formula = cell.find(S + 'f')
@@ -155,7 +171,7 @@ def extend_dates(root, strings, target, date1904):
         return found
 
     # The most recent of the last ten dated rows that carries the fullest set of formulas.
-    sets = [(row, formulas(row)) for row in rows[-10:] if dated(row) is not None]
+    sets = [(row, formulas(row)) for row in rows[max(0, index - 9):index + 1] if dated(row) is not None]
     if any(found is None for _, found in sets):
         return False
     template, pattern = max(reversed(sets), key=lambda item: len(item[1]))
@@ -170,29 +186,37 @@ def extend_dates(root, strings, target, date1904):
         if style is not None:
             cell.set('s', style)
         ET.SubElement(cell, S + 'f').text = shift_formula(text, number - template_number)
-        if day is not None:
+        if day is not None and column in ('C', 'D'):
+            # A cached date lets this and later runs find the row before Excel recalculates.
             ET.SubElement(cell, S + 'v').text = str((day - epoch).days)
         return cell
 
-    for row in rows[rows.index(template) + 1:]:  # Existing rows the pattern was never filled into.
+    def complete(row, day=None):
         number, present = int(row.get('r')), cells(row)
         for column in order:
             if column in present:
                 continue
-            cell = formula_cell(column, number)
+            cell = formula_cell(column, number, day)
             later = [c for c in row.findall(S + 'c')
                      if column_number(split_ref(c.get('r'))[0]) > column_number(column)]
             if later:
                 row.insert(row.index(later[0]), cell)
             else:
                 row.append(cell)
-    number, day = int(last.get('r')), last_day
-    while day < target + timedelta(days=120):
-        number, day = number + 1, day + timedelta(days=1)
-        row = ET.SubElement(data, S + 'row', {**{k: v for k, v in template.attrib.items() if k != 'r'}, 'r': str(number)})
-        for column in order:
-            # Cached dates in C and D let this and later runs find the row before Excel recalculates.
-            row.append(formula_cell(column, number, day if column in ('C', 'D') else None))
+
+    for row in rows[rows.index(template) + 1:index + 1]:  # Dated rows the pattern was never filled into.
+        complete(row)
+    day = last_day
+    for row in fill:
+        day += timedelta(days=1)
+        complete(row, day)
+    number = int(last.get('r')) + len(fill)
+    if len(fill) == len(rows) - index - 1:  # The sheet ends here: add rows.
+        while day < target + timedelta(days=120):
+            number, day = number + 1, day + timedelta(days=1)
+            row = ET.SubElement(data, S + 'row', {**{k: v for k, v in template.attrib.items() if k != 'r'}, 'r': str(number)})
+            for column in order:
+                row.append(formula_cell(column, number, day))
     dimension = root.find(S + 'dimension')
     if dimension is not None and ':' in dimension.get('ref', ''):
         first, end = dimension.get('ref').split(':')

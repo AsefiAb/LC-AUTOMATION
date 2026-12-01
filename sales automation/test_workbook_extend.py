@@ -80,6 +80,25 @@ class ExtendTests(unittest.TestCase):
         # A later day now finds its row in the extended sheet.
         self.assertEqual(workbooks.input_cells(updated, ['3910-01'], '2026-11-08')[0]['value'], '500')
 
+    def test_rows_with_totals_but_no_date_get_the_date_and_stray_rows_stay(self):
+        def undated(number):
+            return (f'<row r="{number}" spans="3:9"><c r="G{number}" s="7"><f>SUM(E{number}:F{number})</f><v>0</v></c>'
+                    f'<c r="I{number}" s="8"><f>E{number}+I{number - 1}</f><v>0</v></c></row>')
+        stray = '<row r="19"><c r="E19" t="n"><v>207</v></c></row>'
+        trans = FULL + [dated_row(14, '2026-11-06', '12'), undated(15), undated(16), undated(17), stray]
+        content = workbook(LONG, trans)
+        updated, changes = workbooks.update(content, ROW, '2026-11-08', sales_whole_dollars=True)
+        self.assertEqual([(c['sheet'], c['cell']) for c in changes], [('SALES', 'E16'), ('TRANS', 'E16')])
+        sheet = sheet_xml(updated, 2)
+        self.assertIn(f'<c r="C15" s="4"><f>C14+1</f><v>{serial("2026-11-07")}</v></c><c r="D15" s="5"><f>C15</f><v>{serial("2026-11-07")}</v></c>', sheet)
+        self.assertIn(f'<c r="C17" s="4"><f>C16+1</f><v>{serial("2026-11-09")}</v></c>', sheet)
+        self.assertIn('<c r="I16" s="8"><f>E16+I15</f><v>0</v></c>', sheet)  # Existing formulas are kept as they are.
+        self.assertIn(stray, sheet)
+        self.assertNotIn('<row r="18"', sheet)  # Nothing is added between or after stray rows.
+        # Past the filled rows the stray row blocks any guess.
+        with self.assertRaisesRegex(workbooks.WorkbookError, 'report-date row'):
+            workbooks.input_cells(content, ['3910-01'], '2026-11-12')
+
     def test_no_extension_for_a_date_before_the_sheet_or_far_beyond_it(self):
         content = workbook(FULL, LONG)
         for day in ('2026-11-01', '2028-02-01'):
