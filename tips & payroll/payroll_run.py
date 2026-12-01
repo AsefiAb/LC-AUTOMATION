@@ -278,7 +278,7 @@ def normalize(report):
                         home = assigned_stores.pop()
                 worked = [{'store': home, 'regular_minutes': 0, 'ot1_minutes': 0, 'ot2_minutes': 0}]
             if any(row['store'] not in STORES for row in worked):
-                if titles == {'unassigned'} and not by_person[eid]:
+                if not by_person[eid]:  # No shifts, so no hours or tip share at any store.
                     warnings.append(f'GEID {eid}: no home store; retained in the combined roster only')
                     worked = []
                 else:

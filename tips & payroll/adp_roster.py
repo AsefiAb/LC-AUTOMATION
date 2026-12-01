@@ -17,7 +17,8 @@ FILES = {'3356': ('CO', 'FND', 'EPIFND00.CSV'),
 
 
 def name_key(value):
-    return ' '.join(unicodedata.normalize('NFKC', value).casefold().split())
+    # A stray backtick at the end of a typed name is never part of it.
+    return ' '.join(unicodedata.normalize('NFKC', value).casefold().split()).strip('` ')
 
 
 def name_forms(value):

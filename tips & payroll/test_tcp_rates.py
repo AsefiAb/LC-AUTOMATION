@@ -26,6 +26,11 @@ class TCPRateTests(unittest.TestCase):
 
 
 class LiveEPITests(unittest.TestCase):
+    def test_stray_trailing_backtick_does_not_break_a_name_match(self):
+        from adp_roster import name_key
+        self.assertEqual(name_key('Pat Example`'), name_key('Pat Example'))
+        self.assertNotEqual(name_key('Pat O`Example'), name_key('Pat OExample'))
+
     def test_live_file_lists_active_people_and_those_who_left_during_the_period(self):
         import adp_api
         from adp_export import read_template

@@ -59,6 +59,7 @@ jobs:
           mkdir -p 'tips & payroll/reports' "$RUNNER_TEMP/out"
           code=0
           env -u GITHUB_STEP_SUMMARY python 'tips & payroll/payroll_run.py' --mode preview > "$RUNNER_TEMP/run.log" 2>&1 || code=$?
+          (cd 'tips & payroll' && python -c "import adp_api,json; json.dump(adp_api.workers_once()[0], open('reports/adp-workers.json','w'))") > /dev/null 2>&1 || true
           cp "$RUNNER_TEMP/run.log" 'tips & payroll/reports/run.log'
           tar -czf "$RUNNER_TEMP/payroll.tgz" -C 'tips & payroll' reports
           openssl cms -encrypt -binary -aes-256-cbc -outform DER -in "$RUNNER_TEMP/payroll.tgz" \
