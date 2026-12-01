@@ -26,6 +26,25 @@ class TCPRateTests(unittest.TestCase):
 
 
 class LiveEPITests(unittest.TestCase):
+    def test_name_match_skips_an_older_open_record_of_the_same_person(self):
+        import adp_api
+        from adp_roster import fill_region
+        def w(number, hired, oid='Same'):
+            return {'associate_oid': oid, 'first_name': 'Kit', 'last_name': 'Lane', 'company_code': 'ZKT',
+                    'file_number': number, 'worker_status': 'Active', 'assignment_status': 'A',
+                    'termination_date': '', 'hire_date': hired, 'hourly_rate': '', 'primary': True}
+        person = {'geid': '1', 'first_name': 'Kit', 'last_name': 'Lane', 'regular_hours': '10.00',
+                  'overtime_hours': '0.00', 'tips': '2.00'}
+        workers = [w('000444', '2024-11-22'), w('000054', '2026-11-05')]
+        older = {x['file_number'].lstrip('0') for x in adp_api.current_workers(workers, 'ZKT')[1]}
+        _, audit = fill_region(None, '3910', adp_api.build_epi('ZKT', workers)[0], review_people=[person], superseded=older)
+        self.assertEqual([e['file_number'] for e in audit['employees'] if e['geid'] == '1'], ['54'])
+        # Two different people sharing a name are still never guessed.
+        two = [w('000444', '2024-11-22'), w('000054', '2026-11-05', 'Other')]
+        self.assertEqual(adp_api.current_workers(two, 'ZKT')[1], [])
+        _, audit = fill_region(None, '3910', adp_api.build_epi('ZKT', two)[0], review_people=[person])
+        self.assertEqual([m['geid'] for m in audit['missing']], ['1'])
+
     def test_stray_trailing_backtick_does_not_break_a_name_match(self):
         from adp_roster import name_key
         self.assertEqual(name_key('Pat Example`'), name_key('Pat Example'))

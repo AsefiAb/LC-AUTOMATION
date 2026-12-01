@@ -46,6 +46,13 @@ def current_template(code, company, period_start=None, worked_names=()):
     return raw, notes, added, False
 
 
+def superseded_files(company):
+    """Older open ADP file numbers of people who also hold a newer one (same associate)."""
+    import adp_api
+    workers = None if adp_api.missing_secrets() else adp_api.workers_once()[0]
+    return {w['file_number'].lstrip('0') for w in adp_api.current_workers(workers, company)[1]} if workers else set()
+
+
 def live_roster(raw, company, code):
     """Add active ADP workers missing from the last export; returns (raw, notes, added)."""
     import adp_api
@@ -182,7 +189,8 @@ def prepare_candidate(prefix, people, dates, output, rates=None):
         overrides, identity_notes = identity_overrides(raw, company, code, settings)
         notes.extend(identity_notes)
         content, audit = fill_region(None, prefix, raw, overrides,
-                                     settings.get('allow_missing_zero', False), review_people=people)
+                                     settings.get('allow_missing_zero', False), review_people=people,
+                                     superseded=superseded_files(company))
         from adp_roster import apply_tcp_rates
         content = apply_tcp_rates(content, company, audit, rates)
         audit['import_format'] = validate_import(prefix, filename, content, allow_blank=True)

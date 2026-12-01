@@ -428,7 +428,7 @@ def prepare(gateway_data, payroll, output):
     if not settings_text:
         raise ValueError('Current-period ADP roster settings and exports are required')
     settings = json.loads(settings_text)
-    from review_adp import current_template, identity_overrides
+    from review_adp import current_template, identity_overrides, superseded_files
     roster_notes = {}
     for code, company, filename in FILES.values():
         import adp_api
@@ -445,6 +445,7 @@ def prepare(gateway_data, payroll, output):
         (templates / filename).write_bytes(raw)
         overrides, identity_notes = identity_overrides(raw, company, code, settings)
         settings.setdefault('identities', {})[code] = overrides
+        settings.setdefault('superseded', {})[code] = superseded_files(company)
         roster_notes[code] = optional_roster_notes(live_notes, identity_notes, added)
     # Recorded by build_imports as warnings: visible, but never a readiness change.
     settings['roster_notes'] = roster_notes

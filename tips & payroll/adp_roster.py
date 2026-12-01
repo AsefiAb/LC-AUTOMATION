@@ -57,7 +57,7 @@ def validate_import(region, filename, raw, *, allow_blank=False):
             'employee_rows': len(parsed['employees']), 'content_type': 'text/csv'}
 
 
-def fill_region(summary, region, raw, overrides=None, allow_missing_zero=False, *, review_people=None):
+def fill_region(summary, region, raw, overrides=None, allow_missing_zero=False, *, review_people=None, superseded=()):
     code, company, filename = FILES[region]
     # Identify the batch from employee rows; reject multiple/wrong batches.
     try:
@@ -81,6 +81,8 @@ def fill_region(summary, region, raw, overrides=None, allow_missing_zero=False, 
                 for k in ('regular_hours', 'overtime_hours', 'tips')]
     names = defaultdict(list)
     for target, row in template['employees'].items():
+        if target[1].lstrip('0') in superseded:
+            continue  # Older open record of a person whose newest record is also listed.
         names[name_key(row[4])].append(target)
         # ADP itself explicitly supplies the alternate name in parentheses.
         # This is not fuzzy matching or a guessed nickname.
@@ -99,7 +101,10 @@ def fill_region(summary, region, raw, overrides=None, allow_missing_zero=False, 
             target = (company, spec['file_number'])
             if (target not in template['employees'] or spec['adp_name'] != template['employees'][target][4]
                     or name_key(spec['tcp_name']) != name_key(fullname)):
-                issues.append(f'{code} GEID {geid}: saved identity no longer agrees with both rosters')
+                zero = all(person[k] is not None and cents(person[k], k) == 0
+                           for k in ('regular_hours', 'overtime_hours', 'tips'))
+                (warnings if zero and allow_missing_zero else issues).append(
+                    f'{code} GEID {geid}: saved identity no longer agrees with both rosters')
                 missing.append(dict(region=code, geid=geid, name=fullname,
                     **{k: person[k] for k in ('regular_hours', 'overtime_hours', 'tips')},
                     reason='Saved ADP identity no longer agrees with both rosters'))
@@ -253,7 +258,8 @@ def build_imports(summary, template_folder, output, settings=None):
             audit['issues'].append(f'{code}: missing current ADP template {filename}')
             continue
         content, detail = fill_region(summary, region, source.read_bytes(),
-                                     settings.get('identities', {}).get(code), settings.get('allow_missing_zero', False))
+                                     settings.get('identities', {}).get(code), settings.get('allow_missing_zero', False),
+                                     superseded=settings.get('superseded', {}).get(code, ()))
         content = apply_tcp_rates(content, FILES[region][1], detail, settings.get('tcp_rates'))
         record_roster_notes(detail, settings, code)
         audit['regions'][code] = detail
