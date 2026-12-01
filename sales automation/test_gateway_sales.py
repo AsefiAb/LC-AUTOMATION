@@ -35,7 +35,7 @@ class RollupTests(unittest.TestCase):
 
     def test_closed_day_with_no_store_rows_is_every_store_unavailable(self):
         lines = (['Parameters', 'View report', 'Date', '11/26/2026', 'Franchise-#', '3910', 'Currency: USD']
-                 + gateway_sales.COLUMNS + ['Report-Generated: 12/1/2026; Data-Source: Data Warehouse;', 'Page1 of 1', ''])
+                 + gateway_sales.COLUMNS + ['Total', 'NaN', 'Report-Generated: 12/1/2026; Data-Source: Data Warehouse;', 'Page1 of 1', ''])
         text = chr(10).join(lines)
         self.assertEqual(gateway_sales.parse_rollup(text, 'TX', '2026-11-26'), {})
         records = gateway_sales.records_for('TX', '2026-11-26', {}, CONFIG, True)
@@ -45,6 +45,9 @@ class RollupTests(unittest.TestCase):
         # Store rows without a Total row are still rejected, never read as a closed day.
         with self.assertRaises(ValueError):
             gateway_sales.parse_rollup(report().replace('Total', 'Sum'), 'TX', '2026-10-26')
+        # A total with amounts but no store rows is not a closed day either.
+        with self.assertRaises(ValueError):
+            gateway_sales.parse_rollup(report(rows=()), 'TX', '2026-10-26')
 
     def test_missing_store_is_unavailable_only_for_gap_recovery(self):
         stores = gateway_sales.parse_rollup(report(rows=(('1', '1,000.50', '80'),), total=('1,000.50', '80')), 'TX', '2026-10-26')

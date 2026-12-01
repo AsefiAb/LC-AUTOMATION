@@ -60,9 +60,12 @@ def parse_rollup(text, region, day):
     if cells and cells[0].lstrip('0') == franchise:
         cells = cells[1:]
     width = len(COLUMNS) - 1
-    if 'Total' not in cells and not (cells and re.fullmatch(r'\d{1,3}', cells[0])):
-        # Fully rendered for this date and franchise, but with no store rows and no
-        # total: no store reported sales (a closed day such as Thanksgiving).
+    def amount(text):  # Digits only: Gateway prints NaN, which Decimal would accept.
+        return bool(re.fullmatch(r'-?\$?[\d,]+(?:\.\d+)?', text))
+    if not cells or cells[0].startswith('Report-Generated') or (cells[0] == 'Total' and not amount(cells[1] if len(cells) > 1 else '')):
+        # Fully rendered for this date and franchise, but with no store rows and a
+        # Total row holding no amounts (Gateway shows NaN): no store reported sales,
+        # as on a closed day such as Thanksgiving.
         return {}
     stores = {}
     while cells and re.fullmatch(r'\d{1,3}', cells[0]):
