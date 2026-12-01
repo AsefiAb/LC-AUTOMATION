@@ -301,6 +301,19 @@ def input_cells(content, stores, report_date):
         source.close()
 
 
+def calendar_settings():
+    """The owner's fiscal calendar from config.json; None when it is not configured."""
+    import json
+    from pathlib import Path
+    import sheet_calendar
+    path = Path(__file__).resolve().parent / 'config.json'
+    try:
+        config = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+    return sheet_calendar.settings_from(config)
+
+
 def update(content, region_rows, report_date, sales_whole_dollars=False,
            replace_conflicts=False, only_blank=False, store_layout=None):
     if replace_conflicts and only_blank:
@@ -360,6 +373,12 @@ def update(content, region_rows, report_date, sales_whole_dollars=False,
             if child.tag in (S + 'v', S + 'is'):
                 cell.remove(child)
         ET.SubElement(cell, S + 'v').text = str(desired)
+    settings = calendar_settings()
+    if settings and plans:
+        # Keep weekly, period and yearly running totals on the fiscal calendar (formulas only).
+        import sheet_calendar
+        for _, root in sheets.values():
+            sheet_calendar.normalize(root, strings, date1904, len(stores), settings)
     replacements = {path: serialize(root) for path, root in sheets.values()}
     calc = workbook.find(S + 'calcPr')
     if calc is None:

@@ -18,6 +18,7 @@
   "workbook_sales_rounding": "whole_dollars",
   "labor_source": "TCP wage estimate",
   "sales_reader": "Gateway",
+  "fiscal_calendar": {"year_start": "2025-12-30", "week_days": 7, "period_days": 28, "year_days": 364, "normalize_from": "2026-11-03"},
   "stores": [
     {
       "store": "3356-01",
