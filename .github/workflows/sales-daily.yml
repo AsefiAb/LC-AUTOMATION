@@ -45,8 +45,12 @@ jobs:
   report:
     # GitHub-hosted collection. Switch to the owner's Windows runner by setting
     # repository variable SALES_RUNNER=local (see README: Local runner fallback).
-    if: github.event.repository.private == true && github.ref == 'refs/heads/main' && vars.SALES_RUNNER != 'local'
-    runs-on: ubuntu-latest
+    # Runs whatever the repository visibility is: nothing with figures is logged,
+    # and while the repository is public the saved reports are uploaded only as
+    # ciphertext (key on the owner's computer).
+    if: github.ref == 'refs/heads/main' && vars.SALES_RUNNER != 'local'
+    # Pinned: the pinned Playwright does not support the newer ubuntu-latest image.
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -165,11 +169,28 @@ jobs:
           python -m pip install --quiet -r 'sales automation/requirements.txt'
           python 'sales automation/notify_failure.py'
       - name: Keep private reports briefly
-        if: always() && steps.gate.outputs.run == 'true'
+        if: always() && steps.gate.outputs.run == 'true' && github.event.repository.private == true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: daily-sales-${{ github.run_id }}
           path: sales automation/reports/
+          retention-days: 14
+          if-no-files-found: ignore
+      - name: Encrypt reports while the repository is public
+        if: always() && steps.gate.outputs.run == 'true' && github.event.repository.private != true
+        shell: bash
+        run: |
+          umask 077
+          mkdir -p 'sales automation/reports' "$RUNNER_TEMP/out"
+          tar -czf "$RUNNER_TEMP/sales.tgz" -C 'sales automation' reports
+          openssl cms -encrypt -binary -aes-256-cbc -outform DER -in "$RUNNER_TEMP/sales.tgz"             -out "$RUNNER_TEMP/out/sales.cms" .github/payroll-preview/cert.crt
+          rm -rf "$RUNNER_TEMP/sales.tgz" 'sales automation/reports'
+      - name: Keep encrypted reports briefly
+        if: always() && steps.gate.outputs.run == 'true' && github.event.repository.private != true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: daily-sales-encrypted-${{ github.run_id }}
+          path: ${{ runner.temp }}/out/sales.cms
           retention-days: 14
           if-no-files-found: ignore
 

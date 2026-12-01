@@ -63,7 +63,145 @@ def header_matches(value, store, index):
                     f'0{store.split("-")[0]}-{index:05d}', f'#{index}'}
 
 
-def plan_sheet(root, strings, stores, target, date1904):
+REFERENCE = re.compile(r"(?<![A-Za-z0-9_.$'])(\$?)([A-Z]{1,3})(\$?)(\d+)(?![A-Za-z0-9_(])")
+
+
+def column_number(name):
+    number = 0
+    for letter in name:
+        number = number * 26 + ord(letter) - 64
+    return number
+
+
+def column_name(number):
+    name = ''
+    while number:
+        number, rest = divmod(number - 1, 26)
+        name = chr(65 + rest) + name
+    return name
+
+
+def shift_formula(text, rows, columns=0):
+    """Move a formula's relative A1 references, as Excel does when a formula is filled down."""
+    def move(match):
+        fixed_column, column, fixed_row, row = match.groups()
+        if not fixed_column and columns:
+            column = column_name(column_number(column) + columns)
+        if not fixed_row:
+            row = str(int(row) + rows)
+        return fixed_column + column + fixed_row + row
+    return REFERENCE.sub(move, text)
+
+
+def split_ref(ref):
+    match = re.fullmatch(r'([A-Z]+)(\d+)', ref)
+    return match[1], int(match[2])
+
+
+def extend_dates(root, strings, target, date1904):
+    """Continue a sheet whose dated rows stop before target, using its own last complete row.
+
+    The daily sheets carry one row per date: a date formula in C (=C<previous>+1),
+    store inputs, then totals and running totals. When nobody has filled that
+    pattern down far enough, the report date has no row. This fills it down:
+    later rows that lack the template's formulas get them, and new rows are added
+    to about four months past target. Only formulas and styles are copied; no
+    input value is written. Returns False (changing nothing) unless the sheet ends
+    with such dated rows and every template formula is a plain A1 formula.
+    """
+    data = root.find(S + 'sheetData')
+    rows = data.findall(S + 'row')
+    if not rows:
+        return False
+    epoch = date(1904, 1, 1) if date1904 else date(1899, 12, 30)
+
+    def cells(row):
+        return {split_ref(c.get('r'))[0]: c for c in row.findall(S + 'c')}
+
+    def dated(row):
+        cell = cells(row).get('C')
+        value = cell_value(cell, strings)
+        if cell is None or cell.find(S + 'f') is None or not re.fullmatch(r'\d{5}(?:\.0+)?', value):
+            return None
+        return epoch + timedelta(days=int(Decimal(value)))
+
+    last = rows[-1]
+    last_day = dated(last)
+    if last_day is None or not timedelta(0) < target - last_day <= timedelta(days=366):
+        return False
+    masters = {}
+    for cell in data.iter(S + 'c'):
+        formula = cell.find(S + 'f')
+        if formula is not None and formula.get('t') == 'shared' and (formula.text or '').strip():
+            masters[formula.get('si')] = (split_ref(cell.get('r')), formula.text)
+
+    def formulas(row):
+        number, found = int(row.get('r')), {}
+        for column, cell in cells(row).items():
+            formula = cell.find(S + 'f')
+            if formula is None:
+                continue
+            text = formula.text or ''
+            if formula.get('t') == 'shared' and not text.strip():
+                if formula.get('si') not in masters:
+                    return None
+                (master_column, master_row), text = masters[formula.get('si')]
+                text = shift_formula(text, number - master_row, column_number(column) - column_number(master_column))
+            elif formula.get('t') not in (None, 'shared'):
+                return None
+            if not text.strip() or '"' in text or '[' in text:
+                return None  # Text literals and structured references are not translated here.
+            found[column] = (text, cell.get('s'))
+        return found
+
+    # The most recent of the last ten dated rows that carries the fullest set of formulas.
+    sets = [(row, formulas(row)) for row in rows[-10:] if dated(row) is not None]
+    if any(found is None for _, found in sets):
+        return False
+    template, pattern = max(reversed(sets), key=lambda item: len(item[1]))
+    template_number = int(template.get('r'))
+    if not {'C', 'D'} <= set(pattern):
+        return False
+    order = sorted(pattern, key=lambda name: (len(name), name))
+
+    def formula_cell(column, number, day=None):
+        text, style = pattern[column]
+        cell = ET.Element(S + 'c', r=f'{column}{number}')
+        if style is not None:
+            cell.set('s', style)
+        ET.SubElement(cell, S + 'f').text = shift_formula(text, number - template_number)
+        if day is not None:
+            ET.SubElement(cell, S + 'v').text = str((day - epoch).days)
+        return cell
+
+    for row in rows[rows.index(template) + 1:]:  # Existing rows the pattern was never filled into.
+        number, present = int(row.get('r')), cells(row)
+        for column in order:
+            if column in present:
+                continue
+            cell = formula_cell(column, number)
+            later = [c for c in row.findall(S + 'c')
+                     if column_number(split_ref(c.get('r'))[0]) > column_number(column)]
+            if later:
+                row.insert(row.index(later[0]), cell)
+            else:
+                row.append(cell)
+    number, day = int(last.get('r')), last_day
+    while day < target + timedelta(days=120):
+        number, day = number + 1, day + timedelta(days=1)
+        row = ET.SubElement(data, S + 'row', {**{k: v for k, v in template.attrib.items() if k != 'r'}, 'r': str(number)})
+        for column in order:
+            # Cached dates in C and D let this and later runs find the row before Excel recalculates.
+            row.append(formula_cell(column, number, day if column in ('C', 'D') else None))
+    dimension = root.find(S + 'dimension')
+    if dimension is not None and ':' in dimension.get('ref', ''):
+        first, end = dimension.get('ref').split(':')
+        column, end_row = split_ref(end)
+        dimension.set('ref', f'{first}:{column}{max(end_row, number)}')
+    return True
+
+
+def plan_sheet(root, strings, stores, target, date1904, _extended=False):
     rows = root.findall('.//' + S + 'sheetData/' + S + 'row')
     columns = [chr(ord('E') + i) for i in range(len(stores))]
     by_row = {int(row.get('r')): {c.get('r'): c for c in row.findall(S + 'c')} for row in rows}
@@ -78,6 +216,9 @@ def plan_sheet(root, strings, stores, target, date1904):
             date_rows.append(row_id)
     if len(header_rows) != 1:
         raise WorkbookError('Could not verify a unique store-header row in columns E onward.')
+    if not date_rows and not _extended and extend_dates(root, strings, target, date1904):
+        # The sheet's dated rows had run out; they now continue its own row pattern.
+        return plan_sheet(root, strings, stores, target, date1904, _extended=True)
     if len(date_rows) != 1 or date_rows[0] <= header_rows[0]:
         raise WorkbookError('Could not identify a unique report-date row below the headers.')
     row_id = date_rows[0]
