@@ -1,0 +1,73 @@
+name: Encrypted payroll preview
+# Owner-requested preview that can run whatever the repository visibility is.
+# Preview only: no email password or write token, nothing from payroll in the
+# log, and results leave the runner only as CMS ciphertext. The private key
+# stays on the owner's computer.
+on:
+  workflow_dispatch:
+    inputs:
+      exclude_employees:
+        description: TCP employee IDs (comma-separated) to leave out; visible in the run log, so leave blank while public
+        type: string
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: biweekly-payroll
+  cancel-in-progress: false
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r 'tips & payroll/requirements.txt'
+      - run: python -m playwright install --with-deps chromium
+      - name: Preview payroll into an encrypted file
+        env:
+          PAYROLL_EXCLUDE_GEIDS: ${{ inputs.exclude_employees }}
+          TCP_CLIENT_ID: ${{ secrets.TCP_CLIENT_ID }}
+          TCP_CLIENT_SECRET: ${{ secrets.TCP_CLIENT_SECRET }}
+          TCP_API_KEY: ${{ secrets.TCP_API_KEY }}
+          TCP_COMPANY_ID: ${{ vars.TCP_COMPANY_ID }}
+          CO_GATEWAY_USER: ${{ secrets.CO_GATEWAY_USER }}
+          CO_GATEWAY_PASS: ${{ secrets.CO_GATEWAY_PASS }}
+          AZ_GATEWAY_USER: ${{ secrets.AZ_GATEWAY_USER }}
+          AZ_GATEWAY_PASS: ${{ secrets.AZ_GATEWAY_PASS }}
+          TX_GATEWAY_USER: ${{ secrets.TX_GATEWAY_USER }}
+          TX_GATEWAY_PASS: ${{ secrets.TX_GATEWAY_PASS }}
+          ADP_CO_TEMPLATE: ${{ secrets.ADP_CO_TEMPLATE }}
+          ADP_AZ_TEMPLATE: ${{ secrets.ADP_AZ_TEMPLATE }}
+          ADP_TX_TEMPLATE: ${{ secrets.ADP_TX_TEMPLATE }}
+          ADP_ROSTER_SETTINGS: ${{ secrets.ADP_ROSTER_SETTINGS }}
+          ADP_CLIENT_ID: ${{ secrets.ADP_CLIENT_ID }}
+          ADP_CLIENT_SECRET: ${{ secrets.ADP_CLIENT_SECRET }}
+          ADP_CERTIFICATE: ${{ secrets.ADP_CERTIFICATE }}
+          ADP_PRIVATE_KEY: ${{ secrets.ADP_PRIVATE_KEY }}
+          PAYROLL_ADP_IDENTITIES: ${{ secrets.PAYROLL_ADP_IDENTITIES }}
+          PAYROLL_ROLE_REVIEWS: ${{ secrets.PAYROLL_ROLE_REVIEWS }}
+        shell: bash
+        run: |
+          set -u
+          umask 077
+          mkdir -p 'tips & payroll/reports' "$RUNNER_TEMP/out"
+          code=0
+          env -u GITHUB_STEP_SUMMARY python 'tips & payroll/payroll_run.py' --mode preview > "$RUNNER_TEMP/run.log" 2>&1 || code=$?
+          cp "$RUNNER_TEMP/run.log" 'tips & payroll/reports/run.log'
+          tar -czf "$RUNNER_TEMP/payroll.tgz" -C 'tips & payroll' reports
+          openssl cms -encrypt -binary -aes-256-cbc -outform DER -in "$RUNNER_TEMP/payroll.tgz" \
+            -out "$RUNNER_TEMP/out/payroll.cms" .github/payroll-preview/cert.crt
+          rm -f "$RUNNER_TEMP/payroll.tgz" "$RUNNER_TEMP/run.log"
+          echo "preview finished (exit $code)"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: payroll-encrypted-${{ github.run_id }}
+          path: ${{ runner.temp }}/out/payroll.cms
+          retention-days: 1
+          if-no-files-found: error
