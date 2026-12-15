@@ -499,6 +499,21 @@ def step_summary(line):
         pass
 
 
+def supplied_tips(text, digest, dates):
+    if not text or hashlib.sha256(text.encode('utf-8')).hexdigest() != digest:
+        raise ValueError('the stored tips do not match the digest given for this run')
+    tips = json.loads(text)
+    stores = tips.get('stores') if isinstance(tips, dict) else None
+    if tips.get('period') != dates or tips.get('verified') is not True or tips.get('issues'):
+        raise ValueError('the stored tips are for another period or were not verified')
+    if not isinstance(stores, list) or sorted(s.get('store') for s in stores) != sorted(STORES):
+        raise ValueError('the stored tips do not cover every store exactly once')
+    for store in stores:
+        for key in ('instore_tips', 'prepaid_instore_tips', 'total_tips'):
+            Decimal(str(store[key]))
+    return tips
+
+
 def zero_hours_allowed():
     return (os.environ.get('GITHUB_EVENT_NAME') == 'schedule'
             or (os.environ.get('GITHUB_EVENT_NAME') == 'workflow_dispatch' and os.environ.get('ZERO_HOURS_MANUAL_SEND') == 'true'))
@@ -694,7 +709,18 @@ def main():
         except (ValueError, KeyError, TypeError):
             collection_issues.append('TCP source validation failed. Review the private TCP audit/native export; hours must not be inferred.')
     tips = None
-    if not gateway.missing_secrets():
+    supplied = os.environ.get('PAYROLL_GATEWAY_TIPS_SHA256', '').strip()
+    if supplied:
+        # Gateway blocks GitHub's servers, so the owner's computer reads the Financial
+        # View and hands the result over. It is used only when it is byte-for-byte the
+        # file whose digest was given and it covers exactly this period and every store.
+        try:
+            tips = supplied_tips(os.environ.get('PAYROLL_GATEWAY_TIPS_JSON', ''), supplied, dates)
+            (output / 'gateway-input.json').write_text(json.dumps(tips, indent=2), encoding='utf-8')
+        except ValueError as exc:
+            collection_issues.append('Supplied Gateway tips were not accepted: ' + str(exc))
+            collection_errors.append({'source': 'Gateway', 'detail': str(exc)})
+    elif not gateway.missing_secrets():
         try:
             tips = gateway.fetch(dates)
             (output / 'gateway-input.json').write_text(json.dumps(tips, indent=2), encoding='utf-8')

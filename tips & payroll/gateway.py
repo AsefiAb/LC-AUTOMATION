@@ -129,7 +129,8 @@ async def collect(dates, *, stores=None, capture_financial=False, diagnostic_fol
     start = date.fromisoformat(dates['start_date']).strftime('%m/%d/%Y')
     stop = date.fromisoformat(dates['end_date']).strftime('%m/%d/%Y')
     async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=True)
+        browser = await p.chromium.launch(headless=True, **({'channel': os.environ['GATEWAY_BROWSER_CHANNEL']}
+                                                    if os.environ.get('GATEWAY_BROWSER_CHANNEL') else {}))
         try:
             async def region_report(region, franchise, count, attempt):
                 context, page = None, None

@@ -165,7 +165,8 @@ async def collect(days, config, allow_missing=False):
     if missing:
         raise GatewaySalesError('Missing Gateway secrets: ' + ', '.join(missing))
     async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=True)
+        browser = await p.chromium.launch(headless=True, **({'channel': os.environ['GATEWAY_BROWSER_CHANNEL']}
+                                                    if os.environ.get('GATEWAY_BROWSER_CHANNEL') else {}))
         try:
             async def region_days(region):
                 context = await browser.new_context(viewport={'width': 1600, 'height': 1000})

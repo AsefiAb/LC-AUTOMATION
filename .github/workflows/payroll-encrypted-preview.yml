@@ -10,6 +10,10 @@ on:
         description: TCP employee IDs (comma-separated) to leave out; visible in the run log, so leave blank while public
         type: string
         default: ''
+      tips_sha256:
+        description: SHA-256 of Gateway tips read on the owner's computer (stored in PAYROLL_GATEWAY_TIPS_JSON)
+        type: string
+        default: ''
 permissions:
   contents: read
 concurrency:
@@ -52,6 +56,8 @@ jobs:
           ADP_PRIVATE_KEY: ${{ secrets.ADP_PRIVATE_KEY }}
           PAYROLL_ADP_IDENTITIES: ${{ secrets.PAYROLL_ADP_IDENTITIES }}
           PAYROLL_ROLE_REVIEWS: ${{ secrets.PAYROLL_ROLE_REVIEWS }}
+          PAYROLL_GATEWAY_TIPS_JSON: ${{ secrets.PAYROLL_GATEWAY_TIPS_JSON }}
+          PAYROLL_GATEWAY_TIPS_SHA256: ${{ inputs.tips_sha256 }}
         shell: bash
         run: |
           set -u

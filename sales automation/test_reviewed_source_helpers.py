@@ -84,6 +84,22 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), digest)
         self.assertNotIn('AZ', payload['regions'])
 
+    def test_gateway_roll_up_is_an_accepted_source(self):
+        day = '2026-10-06'
+        for region in ('CO', 'TX', 'AZ'):
+            self.save(region, day, day, self.full_region(region, day))
+        with patch.object(review_sales_source, 'datetime') as clock:
+            clock.now.return_value.date.return_value = review_sales_source.date(2026, 10, 12)
+            path, digest, payload = build_reviewed_source.build(day, day, 'PC', self.config, system='Gateway')
+        self.assertEqual((payload['provenance']['system'], payload['provenance']['sales_metric']),
+                         ('Gateway', 'Royalty-Obligation'))
+        # A mixed or invented description of what was read is still refused.
+        payload['provenance']['report'] = 'Daily Activity Report'
+        path.write_text(json.dumps(payload), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'identify the observed report'):
+            build_reviewed_source.repair_workbooks.reviewed_source(
+                path, hashlib.sha256(path.read_bytes()).hexdigest(), day, day, self.config)
+
     def test_incomplete_or_mismatched_captures_are_rejected_before_upload(self):
         day = '2026-10-06'
         self.save('TX', day, day, self.full_region('TX', day)[:-1])  # One store missing, not unavailable.

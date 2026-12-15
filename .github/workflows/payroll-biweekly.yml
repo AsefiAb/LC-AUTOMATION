@@ -32,6 +32,10 @@ on:
         description: Also send this period's 0-hours email (owner-requested; still at most once per period)
         type: boolean
         default: false
+      tips_sha256:
+        description: SHA-256 of Gateway tips read on the owner's computer (stored in PAYROLL_GATEWAY_TIPS_JSON)
+        type: string
+        default: ''
       exclude_employees:
         description: TCP employee IDs (comma-separated) the owner already paid out; left out of this run and its tips
         type: string
@@ -99,6 +103,8 @@ jobs:
           ADP_PRIVATE_KEY: ${{ secrets.ADP_PRIVATE_KEY }}
           PAYROLL_ADP_IDENTITIES: ${{ secrets.PAYROLL_ADP_IDENTITIES }}
           PAYROLL_ROLE_REVIEWS: ${{ secrets.PAYROLL_ROLE_REVIEWS }}
+          PAYROLL_GATEWAY_TIPS_JSON: ${{ secrets.PAYROLL_GATEWAY_TIPS_JSON }}
+          PAYROLL_GATEWAY_TIPS_SHA256: ${{ inputs.tips_sha256 }}
           GITHUB_TOKEN: ${{ github.token }}
         shell: bash
         run: |

@@ -14,7 +14,8 @@ class GitHubSecrets:
     def __init__(self, allowed_names=None):
         self.allowed_names = set(allowed_names or ('MS_CLIENT_ID', 'MS_REFRESH_TOKEN'))
         permitted = {'MS_CLIENT_ID', 'MS_REFRESH_TOKEN', 'CO_ALTAMETRICS_SESSION', 'AZ_ALTAMETRICS_SESSION',
-                     'TX_ALTAMETRICS_SESSION', 'SALES_REPAIR_SOURCE_JSON'}
+                     'TX_ALTAMETRICS_SESSION', 'SALES_REPAIR_SOURCE_JSON',
+                     'PAYROLL_GATEWAY_TIPS_JSON'}
         if not self.allowed_names <= permitted:
             raise RuntimeError('Unsupported connection secret')
         from nacl.public import PublicKey, SealedBox

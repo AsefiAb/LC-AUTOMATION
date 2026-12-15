@@ -39,15 +39,13 @@ def load_captures(start, end, regions=REGIONS):
     return captures
 
 
-def build(start, end, reviewed_by, config, regions=REGIONS):
+def build(start, end, reviewed_by, config, regions=REGIONS, system='Altametrics'):
     dates_between(start, end, config['timezone'])
     captures = load_captures(start, end, regions)
     observed = max(datetime.fromisoformat(doc['observed_at'].replace('Z', '+00:00')) for _, doc in captures)
     payload = {'schema_version': 1, 'start': start, 'end': end,
                'regions': [doc['region'] for _, doc in captures],
-               'provenance': {'system': 'Altametrics', 'report': 'Daily Activity Report',
-                              'sales_metric': 'Product Net',
-                              'transactions_metric': 'Actual Total transactions',
+               'provenance': {**repair_workbooks.PROVENANCE[system],
                               'method': 'authenticated_browser_review',
                               'observed_at': observed.isoformat(timespec='seconds').replace('+00:00', 'Z'),
                               'reviewed_by': reviewed_by,

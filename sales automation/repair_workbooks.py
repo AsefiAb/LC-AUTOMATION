@@ -30,6 +30,15 @@ def dates_between(start, end, timezone_name):
     return [(first + timedelta(days=n)).isoformat() for n in range((last-first).days+1)]
 
 
+# The two reports a reviewed source may come from; both give the same two figures.
+PROVENANCE = {
+    'Altametrics': {'system': 'Altametrics', 'report': 'Daily Activity Report',
+                    'sales_metric': 'Product Net', 'transactions_metric': 'Actual Total transactions'},
+    'Gateway': {'system': 'Gateway', 'report': 'Franchise Sales Roll-up',
+                'sales_metric': 'Royalty-Obligation', 'transactions_metric': 'Customer-Count'},
+}
+
+
 def reviewed_source(path, expected_sha256, start, end, config):
     """Check an explicitly reviewed browser extract without inventing labor data.
 
@@ -59,9 +68,8 @@ def reviewed_source(path, expected_sha256, start, end, config):
             or len(set(regions)) != len(regions) or not set(regions) <= known):
         raise ValueError('Reviewed source must select unique configured regions.')
     provenance = payload['provenance']
-    required = {'system': 'Altametrics', 'report': 'Daily Activity Report',
-                'sales_metric': 'Product Net', 'transactions_metric': 'Actual Total transactions',
-                'method': 'authenticated_browser_review'}
+    required = dict(PROVENANCE.get(provenance.get('system') if isinstance(provenance, dict) else None,
+                                   PROVENANCE['Altametrics']), method='authenticated_browser_review')
     if (not isinstance(provenance, dict) or set(provenance) != set(required) | {
             'observed_at', 'reviewed_by', 'evidence'}
             or any(provenance.get(k) != v for k, v in required.items())):
