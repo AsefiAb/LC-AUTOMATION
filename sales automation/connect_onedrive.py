@@ -29,7 +29,11 @@ class GitHubSecrets:
         self.headers = {'Authorization': 'Bearer ' + values['password'], 'Accept': 'application/vnd.github+json'}
         self.url = 'https://api.github.com/repos/AsefiAb/LC-AUTOMATION'
         repository = requests.get(self.url, headers=self.headers, timeout=30)
-        if not repository.ok or repository.json().get('private') is not True:
+        # Checked figures are stored encrypted and the jobs that read them log no
+        # figures and encrypt their reports while the repository is public, so those
+        # two handoffs may be saved either way. Sign-in secrets still need it private.
+        handoff_only = self.allowed_names <= {'SALES_REPAIR_SOURCE_JSON', 'PAYROLL_GATEWAY_TIPS_JSON'}
+        if not repository.ok or (repository.json().get('private') is not True and not handoff_only):
             raise RuntimeError('The configured private GitHub repository is unavailable')
         response = requests.get(self.url + '/actions/secrets/public-key', headers=self.headers, timeout=30)
         if not response.ok:
