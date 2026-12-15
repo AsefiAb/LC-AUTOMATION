@@ -172,7 +172,20 @@ async def collect(days, config, allow_missing=False):
                 try:
                     page = await context.new_page()
                     page.set_default_timeout(30000)
-                    frame = await open_report(page, region)
+                    try:
+                        frame = await open_report(page, region)
+                    except Exception as exc:
+                        # Private diagnostic (inputs masked): which page Gateway showed instead.
+                        folder = Path(__file__).parent / 'reports' / 'gateway-check'
+                        folder.mkdir(parents=True, exist_ok=True)
+                        try:
+                            await page.screenshot(path=str(folder / f'{region}-open.png'), mask=[page.locator('input')])
+                            body = ' '.join((await page.locator('body').inner_text()).split())[:1500]
+                            (folder / f'{region}-open.txt').write_text(page.url.split('?')[0] + '\n' + body, encoding='utf-8')
+                        except Exception:
+                            pass
+                        detail = str(exc).splitlines()[0][:160] if str(exc) else type(exc).__name__
+                        raise GatewaySalesError(f'{region}: Gateway report did not open ({detail})') from None
                     print(f'{region}: Gateway Franchise Sales Roll-up opened', flush=True)
                     records = []
                     for day in days:
