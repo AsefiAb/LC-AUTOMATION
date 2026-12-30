@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 from collections import Counter, defaultdict
 from decimal import Decimal
 from pathlib import Path
@@ -43,9 +44,14 @@ def summarize(report):
     people = {}
     open_counts = Counter()
     by_person = defaultdict(lambda: [0, 0, 0])
+    # People the owner already paid out are left out of this payroll entirely, so a punch
+    # that can no longer be closed in TCP (profile shut off at termination) does not hold it.
+    excluded = {g.strip() for g in os.environ.get("PAYROLL_EXCLUDE_GEIDS", "").split(",") if g.strip()}
     for person in data["hours"]:
         emp = person["employee"]
         eid = str(emp["employeeId"])
+        if eid in excluded:
+            continue
         people[eid] = emp.get("employeeName") or f"Employee {eid}"
         for segment in person["segments"]:
             if not start <= (segment.get("timeIn") or "")[:10] <= end:
@@ -93,7 +99,8 @@ def summarize(report):
         stores.append({"store": store, "people": len(persons),
                        **{key: sum(x[key] for x in persons) for key in ("regular_minutes", "ot1_minutes", "ot2_minutes", "open_punches")},
                        "tips": None, "tip_status": "Not returned"})
-    work_ids = {str(x["id"]) for x in data["worksegments"] if start <= (x.get("timeIn") or "")[:10] <= end}
+    work_ids = {str(x["id"]) for x in data["worksegments"] if start <= (x.get("timeIn") or "")[:10] <= end
+                and str(x.get("employeeId")) not in excluded}
     tracked = [x for x in data["worksegments"] if any(x.get(key) is not None for key in ("tracked1", "tracked2", "tracked3"))]
     tip_entries = [x for x in data["worksegments"] if jobs.get(str(x.get("jobCodeId")), {}).get("description", "").lower() == "tipping"]
     # This report deliberately leaves monetary totals unavailable until the tip

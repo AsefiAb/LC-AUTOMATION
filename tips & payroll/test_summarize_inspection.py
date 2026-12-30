@@ -1,5 +1,7 @@
 import copy
+import os
 import unittest
+from unittest.mock import patch
 
 from summarize_inspection import minutes, store_label, summarize
 
@@ -40,6 +42,17 @@ class SummaryTests(unittest.TestCase):
         result = summarize(report)
         self.assertEqual(result["stores"][0]["regular_minutes"], 0)
         self.assertEqual(result["stores"][0]["open_punches"], 1)
+
+    def test_paid_out_person_open_punch_is_left_out(self):
+        report = self.fixture()
+        report["datasets"]["hours"]["records"][0]["segments"][0]["timeOut"] = None
+        report["datasets"]["worksegments"]["records"][0]["employeeId"] = 20
+        with patch.dict(os.environ, {"PAYROLL_EXCLUDE_GEIDS": "20"}):
+            result = summarize(report)
+        self.assertEqual(result["checks"]["open_punches"], 0)
+        self.assertEqual(result["checks"]["work_only_ids"], [])
+        self.assertEqual(result["segments"], [])
+        self.assertEqual(summarize(report)["checks"]["open_punches"], 1)
 
     def test_duplicate_segments_fail(self):
         report = self.fixture()
