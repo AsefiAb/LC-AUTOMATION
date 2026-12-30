@@ -116,6 +116,17 @@ class PayrollPipelineTests(unittest.TestCase):
         return {'period': {'startDate': '2026-08-25', 'stopDate': '2026-09-07'}, 'errors': {}, 'generated_at': 'test',
                 'datasets': {k: {'complete': True, 'records': v} for k, v in data.items()}}
 
+    def test_confirmed_closed_dates_are_not_reported_missing(self):
+        report = self.fixture()
+        with patch.object(p, 'STORES', ['3356-01']):
+            before = ' '.join(p.normalize(report)['issues'])
+            with patch.dict(os.environ, {'PAYROLL_CLOSED_DATES': '2026-08-25, 2026-08-26'}):
+                after = ' '.join(p.normalize(report)['issues'])
+        self.assertIn('2026-08-25', before)
+        self.assertNotIn('2026-08-25', after)
+        self.assertNotIn('2026-08-26', after)
+        self.assertIn('2026-08-27', after)
+
     def test_zero_hour_roster_and_unknown_roles(self):
         report = self.fixture()
         with patch.object(p, 'STORES', ['3356-01']):

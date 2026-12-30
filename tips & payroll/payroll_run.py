@@ -163,8 +163,10 @@ def normalize(report):
     first_date = date.fromisoformat(report['period']['startDate'])
     last_date = date.fromisoformat(report['period']['stopDate'])
     worked_dates = {s['time_in'][:10] for s in summary['segments'] if s['category'] == 'Worked'}
+    # Days the owner confirmed every store was closed (a holiday) are expected to have no shifts.
+    closed_dates = {d.strip() for d in os.environ.get('PAYROLL_CLOSED_DATES', '').split(',') if d.strip()}
     missing_dates = [(first_date + timedelta(days=i)).isoformat() for i in range((last_date - first_date).days + 1)
-                     if (first_date + timedelta(days=i)).isoformat() not in worked_dates]
+                     if (first_date + timedelta(days=i)).isoformat() not in worked_dates | closed_dates]
     if missing_dates:
         issues.append('No calculated worked shifts on dates: ' + ', '.join(missing_dates) + '; historical/archive data or closure verification required')
     datasets = report['datasets']
