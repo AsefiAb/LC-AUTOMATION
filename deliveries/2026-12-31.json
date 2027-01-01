@@ -1,1 +1,1 @@
-{"date": "2026-12-31", "status": "sending", "message_sha256": "e303382f0909e3b71f21c702172cba27b9e155a650b4c3a4d2b7884cdb3baf14", "message_id": "<sales-failure-2026-12-31@caazllc.com>", "run_id": "53202404273"}
+{"date": "2026-12-31", "status": "sent", "message_sha256": "e303382f0909e3b71f21c702172cba27b9e155a650b4c3a4d2b7884cdb3baf14", "message_id": "<sales-failure-2026-12-31@caazllc.com>", "run_id": "53202404273", "confirmed_at": "2027-01-01T21:30:31.404066+00:00"}
